@@ -1,56 +1,191 @@
+
 name: Build Check
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+
   pull_request:
-    branches: [main]
+    branches:
+      - main
+
+  workflow_dispatch:
+
+# Cancel outdated workflow runs
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Minimum required permissions
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
 
 jobs:
   build:
+    name: Build & Quality Check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     env:
       NODE_VERSION: 22
+      CI: true
 
     steps:
-      - uses: actions/checkout@v4
+      # 1. Checkout repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      # 2. Setup Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: npm
 
+      # 3. Cache npm dependencies
       - name: Cache Node Modules
         id: cache-node-modules
         uses: actions/cache@v4
         with:
           path: node_modules
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-
 
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+      # 4. Install dependencies
+      - name: Install Dependencies
         run: npm ci
 
-      - name: Check for broken registry imports
+      # 5. Validate package files
+      - name: Validate Package Configuration
         run: |
-          if grep -r "import agents from" src/; then
-            echo "❌ Found broken default import of registry!"
-            echo "Replace with: const { agents } = useAgents()"
+          test -f package.json || {
+            echo "::error::package.json not found"
+            exit 1
+          }
+
+          test -f package-lock.json || {
+            echo "::error::package-lock.json not found"
+            exit 1
+          }
+
+      # 6. Check broken registry imports
+      - name: Check Broken Registry Imports
+        shell: bash
+        run: |
+          if grep -rnE "import[[:space:]]+agents[[:space:]]+from[[:space:]]+['\"].*agents/registry" src/ \
+            --include="*.js" \
+            --include="*.jsx" \
+            --include="*.ts" \
+            --include="*.tsx"; then
+
+            echo "::error::Broken default registry import detected!"
+            echo "Use the supported useAgents() API instead."
+            exit 1
+          else
+            echo "Registry import validation passed."
+          fi
+
+      # 7. Check dependency consistency
+      - name: Check Dependencies
+        run: npm ls --depth=0
+
+      # 8. Run ESLint when configured
+      - name: Run ESLint
+        run: |
+          if npm run | grep -qE '^[[:space:]]+lint'; then
+            npm run lint
+          else
+            echo "Lint script not configured. Skipping."
+          fi
+
+      # 9. TypeScript validation when configured
+      - name: TypeScript Check
+        run: |
+          if [ -f tsconfig.json ]; then
+            npx tsc --noEmit
+          else
+            echo "TypeScript configuration not found. Skipping."
+          fi
+
+      # 10. Build application
+      - name: Production Build
+        run: npm run build
+
+      # 11. Verify build output
+      - name: Verify Build Output
+        run: |
+          if [ ! -d dist ] && [ ! -d build ]; then
+            echo "::error::Build output directory not found."
             exit 1
           fi
 
-      - name: Run build
-        run: npm run build
+          echo "Build output verified successfully."
 
-      - name: Comment on failure
-        if: failure()
+      # 12. Upload build artifacts
+      - name: Upload Build Artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-build
+          path: |
+            dist/
+            build/
+          if-no-files-found: warn
+          retention-days: 7
+
+      # 13. Report build failure on PR
+      - name: Comment on Failure
+        if: failure() && github.event_name == 'pull_request'
         uses: actions/github-script@v7
         with:
           script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `❌ **Build failed on this PR.**\n\nPlease fix before merging:\n1. Run \`npm run build\` locally\n2. Fix any errors shown\n3. Push your fix — the check will re-run automatically\n\nMost common issue: broken registry import.\nReplace \`import agents from '../agents/registry'\` with \`const { agents } = useAgents()\`\n\nSee CONTRIBUTING.md for help. 🙏`
-            })
+            const message = [
+              "## ❌ Build Check Failed",
+              "",
+              "The CI pipeline detected an issue.",
+              "",
+              "### Steps to fix",
+              "1. Run `npm ci`",
+              "2. Run `npm run build`",
+              "3. Fix the reported errors",
+              "4. Push your changes",
+              "",
+              "### Registry Import",
+              "Avoid unsupported default registry imports.",
+              "Use the project's `useAgents()` API where applicable.",
+              "",
+              "Please check the GitHub Actions logs for details."
+            ].join("\n");
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+
+            const comments = await github.rest.issues.listComments({
+              owner,
+              repo,
+              issue_number,
+              per_page: 100
+            });
+
+            const existing = comments.data.find(comment =>
+              comment.user?.type === "Bot" &&
+              comment.body.includes("## ❌ Build Check Failed")
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body: message
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body: message
+              });
+            }
