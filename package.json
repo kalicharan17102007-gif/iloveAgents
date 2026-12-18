@@ -1,15 +1,31 @@
+
 {
   "name": "i-love-agents",
-  "private": true,
   "version": "1.0.0",
+  "private": true,
   "type": "module",
+  "description": "I Love Agents - Run AI agents directly in your browser. Open-source and community-built.",
+
+  "engines": {
+    "node": ">=20.0.0"
+  },
+
   "scripts": {
     "dev": "vite",
+    "dev:host": "vite --host 0.0.0.0",
+
     "build": "vite build",
     "preview": "vite preview",
+
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+
+    "check": "npm run test && npm run build",
+
+    "audit": "npm audit",
+    "outdated": "npm outdated"
   },
+
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",
     "lucide-react": "^0.577.0",
@@ -20,6 +36,7 @@
     "react-syntax-highlighter": "^15.6.1",
     "remark-gfm": "^4.0.0"
   },
+
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
