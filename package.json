@@ -21,8 +21,12 @@
     "test:watch": "vitest",
 
     "check": "npm run test && npm run build",
+    "verify": "npm run audit:prod && npm run check",
+
+    "install:clean": "npm ci",
 
     "audit": "npm audit",
+    "audit:prod": "npm audit --omit=dev",
     "outdated": "npm outdated"
   },
 
