@@ -1,23 +1,48 @@
+
 language: "en-US"
 
 reviews:
-  profile: "chill"
+  profile: "assertive"
+
   request_changes_workflow: true
   high_level_summary: true
-  poem: false
+  high_level_summary_in_walkthrough: true
+
   review_status: true
   collapse_walkthrough: false
+  poem: false
+
+  assess_linked_issues: true
+  related_prs: true
+  suggested_labels: true
+
   auto_review:
     enabled: true
     drafts: false
+    auto_incremental_review: true
     base_branches:
       - main
+
   path_filters:
     - "!package-lock.json"
     - "!*.md"
+    - "!dist/**"
+    - "!build/**"
+    - "!coverage/**"
+    - "!node_modules/**"
+    - "!*.lock"
 
 chat:
   auto_reply: true
+  integrations:
+    jira:
+      usage: "disabled"
 
 issues:
   auto_assign: false
+  auto_close: false
+
+knowledge_base:
+  opt_out: false
+
+early_access: false
